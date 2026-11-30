@@ -2,6 +2,11 @@
   "schema_version": 1,
   "reports": [
     {
+      "date": "2026-11-30",
+      "generated_at": "2026-11-30T14:01:44Z",
+      "producer": "claude"
+    },
+    {
       "date": "2026-11-27",
       "generated_at": "2026-11-27T14:01:37Z",
       "producer": "claude"
