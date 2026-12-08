@@ -1,20 +1,18 @@
-// 檢視器的真實瀏覽器測試：用 playwright-core 驅動本機 Brave（headless），不用假 DOM。
-// 執行：NODE_PATH=/opt/agent-node-tools/lib/node_modules/@playwright/mcp/node_modules node tests/viewer_browser.js
-// 站台以 route 攔截供應（index.html、VERSION 取自 repo，報告取自 tests/fixtures），可控制回應內容與延遲。
+// 要設 NODE_PATH=/opt/agent-node-tools/lib/node_modules/@playwright/mcp/node_modules 才找得到 playwright-core
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const { chromium } = require('playwright-core');
 const ROOT = path.join(__dirname, '..');
 const ORIGIN = 'http://viewer.test';
 const read = (p) => fs.readFileSync(p, 'utf8');
-const SAMPLE = read(path.join(__dirname, 'fixtures/sample.md'));   // 2026-11-02
-const EDGE = read(path.join(__dirname, 'fixtures/edge.md'));       // 2026-11-03
+const SAMPLE = read(path.join(__dirname, 'fixtures/sample.md'));
+const EDGE = read(path.join(__dirname, 'fixtures/edge.md'));
 const IDX = JSON.stringify({ schema_version: 1, reports: [{ date: '2026-11-03' }, { date: '2026-11-02' }] });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let passed = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); passed++; };
 const eq = (a, b, msg) => { assert.deepStrictEqual(a, b, msg); passed++; };
 
-function site(over) {  // over: path -> {status,body,delay}；未指定者走預設
+function site(over) {
   const d = {
     '/': { body: read(path.join(ROOT, 'index.html')), type: 'text/html' },
     '/VERSION': { body: '0.1.0\n' },
@@ -26,7 +24,7 @@ function site(over) {  // over: path -> {status,body,delay}；未指定者走預
 }
 async function open(browser, opts, routes, hash) {
   const ctx = await browser.newContext({ viewport: { width: opts.w || 390, height: opts.h || 800 }, colorScheme: opts.scheme || 'light', deviceScaleFactor: 1 });
-  await ctx.clock.setFixedTime(new Date(opts.now || '2026-11-04T15:00:00Z'));  // 美東今日固定，測試不隨實際日期變動
+  await ctx.clock.setFixedTime(new Date(opts.now || '2026-11-04T15:00:00Z'));
   const page = await ctx.newPage();
   const reqs = [];
   page.on('request', (r) => reqs.push(r.url()));
@@ -48,7 +46,6 @@ const text = (page, sel) => page.locator(sel).first().innerText();
 (async () => {
   const browser = await chromium.launch({ executablePath: '/usr/bin/brave-browser', headless: true, args: ['--no-sandbox'] });
   try {
-    // 1. 四種寬度 × 淺色／深色：七節完整、整頁無水平溢出、來源儲存格文字都看得到
     const cells = [...SAMPLE.matchAll(/^\|(.+)\|$/gm)].filter((m) => !/^[\s|:\-]+$/.test(m[1]))
       .flatMap((m) => m[1].split('|').map((c) => c.trim().replace(/[`*]/g, ''))).filter(Boolean);
     for (const w of [320, 390, 768, 1280]) for (const scheme of ['light', 'dark']) {
@@ -66,7 +63,6 @@ const text = (page, sel) => page.locator(sel).first().innerText();
       eq(m.bg, scheme === 'dark' ? 'rgb(12, 20, 34)' : 'rgb(243, 246, 250)', `配色 ${scheme}`);
       const missing = cells.filter((c) => !m.txt.replace(/\s+/g, ' ').includes(c.replace(/\s+/g, ' ')));
       eq(missing, [], `儲存格文字都顯示 ${w}/${scheme}`);
-      // 資料來源預設收合，展開後所有網址完整顯示
       eq(await page.locator('details.sources').evaluate((e) => e.open), false, '來源預設收合');
       await page.locator('details.sources summary').click();
       const srcTxt = await text(page, 'details.sources');
@@ -74,7 +70,6 @@ const text = (page, sel) => page.locator(sel).first().innerText();
       await ctx.close();
     }
 
-    // 2. 漲跌顏色 B：漲綠跌紅；零/無正負號/混合欄不著色；手機卡片與桌面表格都適用
     for (const w of [390, 1280]) {
       const { page, ctx } = await open(browser, { w }, site(), '#2026-11-02');
       await settle(page);
@@ -93,7 +88,6 @@ const text = (page, sel) => page.locator(sel).first().innerText();
       await ctx.close();
     }
 
-    // 2b. 實際報告（reports/2026-11-02.md）的「漲跌」「盤前漲跌」與「+38.75（+0.51%）」也要上色
     {
       const REAL = read(path.join(__dirname, '../reports/2026-11-02.md'));
       const { page, ctx } = await open(browser, { w: 1280 }, site({ '/reports/2026-11-02.md': { body: REAL } }), '#2026-11-02');
@@ -110,11 +104,9 @@ const text = (page, sel) => page.locator(sel).first().innerText();
       await ctx.close();
     }
 
-    // 3. 超寬表：局部橫捲能到最後一欄、可鍵盤操作、提示只在溢出時顯示、整頁不溢出
     {
       const { page, ctx } = await open(browser, { w: 320 }, site(), '#2026-11-03');
       await settle(page);
-      // 第 3 節有重複表頭 → 保底表格；用 CSS 讓它確實超寬以驗證捲動
       const info = await page.evaluate(() => {
         const sc = document.querySelector('#sec-3 .scroll');
         const t = sc.querySelector('table'); t.style.minWidth = '700px';
@@ -124,7 +116,7 @@ const text = (page, sel) => page.locator(sel).first().innerText();
       ok(info.sw > info.cw, '容器確實超寬'); ok(info.pw <= info.iw, '整頁不溢出'); eq(info.role, 'region'); eq(info.tab, 0);
       ok(await page.locator('#sec-3 .hint').isVisible(), '溢出時顯示提示');
       await page.locator('#sec-3 .scroll').focus();
-      for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowRight');  // 只用方向鍵，不靠 End
+      for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowRight');  // 只用方向鍵、不靠 End：要驗的是方向鍵能捲到最後一欄
       await wait(200);
       const end = await page.locator('#sec-3 .scroll').evaluate((e) => ({ l: e.scrollLeft, max: e.scrollWidth - e.clientWidth }));
       ok(end.l > 0 && Math.abs(end.l - end.max) <= 1, '鍵盤可捲到最後一欄 ' + JSON.stringify(end));
@@ -132,14 +124,13 @@ const text = (page, sel) => page.locator(sel).first().innerText();
       ok(lastVisible, '最後一欄進入可視範圍');
       await ctx.close();
     }
-    {  // 沒有溢出時不顯示提示（桌面寬度）
+    {
       const { page, ctx } = await open(browser, { w: 1280 }, site(), '#2026-11-03');
       await settle(page);
       ok(!(await page.locator('#sec-3 .hint').isVisible()), '未溢出不顯示提示');
       await ctx.close();
     }
 
-    // 4. 惡意內容：不執行、無圖片／iframe、壞連結不可點、好連結安全屬性、圖片只剩替代文字
     {
       const { page, ctx, reqs } = await open(browser, { w: 390 }, site(), '#2026-11-03');
       await settle(page);
@@ -155,7 +146,6 @@ const text = (page, sel) => page.locator(sel).first().innerText();
       await ctx.close();
     }
 
-    // 5. 頁尾：版本、產生時間（取自報告原始行）；切換日期不殘留
     {
       const { page, ctx, reqs } = await open(browser, { w: 390 }, site(), '#2026-11-02');
       await settle(page);
@@ -172,7 +162,6 @@ const text = (page, sel) => page.locator(sel).first().innerText();
       eq(await page.inputValue('#dates'), '2026-11-02', '上一頁回到 11-02');
       await page.goForward();
       await page.waitForFunction(() => document.getElementById('f-gen').textContent.includes('11-03'));
-      // 節目錄：焦點移到節標題，網址日期片段不變、不新增歷史
       const hist = await page.evaluate(() => history.length);
       await page.locator('.toc a', { hasText: 'Mag 7' }).click();
       eq(await page.evaluate(() => document.activeElement.id), 'sec-6-h');
@@ -188,7 +177,6 @@ const text = (page, sel) => page.locator(sel).first().innerText();
       await ctx.close();
     }
 
-    // 6. 交錯慢 A／快 B：畫面、狀態、頁尾皆屬 B
     {
       const { page, ctx } = await open(browser, { w: 390 }, site({ '/reports/2026-11-03.md': { body: EDGE, delay: 700 } }), '#2026-11-03');
       await wait(100);
@@ -201,7 +189,6 @@ const text = (page, sel) => page.locator(sel).first().innerText();
       await ctx.close();
     }
 
-    // 7. 狀態畫面
     const states = [
       ['清單 404', { '/reports/index.json': { status: 404 } }, '尚無報告清單', true],
       ['清單 500', { '/reports/index.json': { status: 500 } }, '讀取報告清單失敗', true],
@@ -221,13 +208,13 @@ const text = (page, sel) => page.locator(sel).first().innerText();
       ok(t.includes(title), `${name}: 應顯示「${title}」，實際：${t.slice(0, 80)}`);
       eq(await page.locator('#dates').isDisabled(), listDown, `${name}: 日期選單`);
       eq(await text(page, '#f-gen'), '資料產生時間：—', name + ' 頁尾不殘留');
-      if (!listDown) {  // 仍能換到另一天並成功顯示
+      if (!listDown) {
         await page.selectOption('#dates', '2026-11-03');
         await page.waitForFunction(() => document.getElementById('report').innerText.includes('惡意測試'));
       }
       await ctx.close();
     }
-    {  // 手動重試：先失敗、之後成功（正向對照）
+    {
       let n = 0;
       const { page, ctx } = await open(browser, { w: 390 }, site(), '#2026-11-02');
       await page.unroute('**/*');
@@ -243,7 +230,7 @@ const text = (page, sel) => page.locator(sel).first().innerText();
       await page.waitForFunction(() => document.getElementById('report').innerText.includes('重要美國市場頭條'));
       await ctx.close();
     }
-    {  // 日期提示：不存在的日期、非日期片段、歷史/最新非今日
+    {
       let o = await open(browser, { w: 390 }, site(), '#2026-01-05'); await settle(o.page);
       ok((await text(o.page, '#banner')).includes('找不到指定日期，改顯示最新一份')); ok((await text(o.page, '#report')).includes('2026-11-03')); await o.ctx.close();
       o = await open(browser, { w: 390 }, site(), '#abc'); await settle(o.page);
@@ -256,7 +243,6 @@ const text = (page, sel) => page.locator(sel).first().innerText();
       eq(await text(o.page, '#banner'), '', '美東今日無提示'); ok((await text(o.page, '#report')).includes('盤前快照')); await o.ctx.close();
     }
 
-    // 8. 無障礙：節目錄與按鈕 ≥44px、焦點外框可見、減少動態不需動畫
     {
       const { page, ctx } = await open(browser, { w: 390 }, site(), '#2026-11-02');
       await settle(page);
