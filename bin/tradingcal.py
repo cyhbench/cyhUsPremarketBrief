@@ -1,4 +1,3 @@
-"""NYSE 交易日曆：只讀 data/nyse-calendar.json，沒有覆蓋的年份一律視為未知，不猜。"""
 import json
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -9,7 +8,7 @@ OPEN = time(9, 30)
 
 
 class CalendarUnknown(Exception):
-    """平日卻查無該年資料或資料無效；與「確定休市」不同，要通知。"""
+    pass
 
 
 class Calendar:
@@ -44,7 +43,6 @@ class Calendar:
             raise CalendarUnknown(f"無法讀取日曆：{e}") from e
 
     def status(self, d):
-        """回傳 'closed' | 'early' | 'open'；週末直接 closed，平日缺年度丟 CalendarUnknown。"""
         if d.weekday() >= 5:
             return "closed"
         if d.year not in self.years:
@@ -58,7 +56,6 @@ class Calendar:
         return self.years[d.year][1].get(d)
 
     def previous_session(self, d):
-        """上一個交易日；倒查途中遇到日曆沒有的年份，丟 CalendarUnknown（呼叫端降級）。"""
         cur = d - timedelta(days=1)
         for _ in range(15):
             if self.status(cur) != "closed":

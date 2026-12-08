@@ -22,7 +22,7 @@ import tradingcal  # noqa: E402
 from tradingcal import NY, ny_at  # noqa: E402
 
 CAL = tradingcal.Calendar.load(ROOT / "data/nyse-calendar.json")
-D = date(2026, 11, 3)  # 週二，一般交易日
+D = date(2026, 11, 3)
 
 
 def body(extra=""):
@@ -67,7 +67,7 @@ class CalendarTests(unittest.TestCase):
     def test_unknown_year_and_bad_data(self):
         with self.assertRaises(tradingcal.CalendarUnknown):
             self.st("2028-03-01")
-        self.assertEqual(self.st("2028-03-04"), "closed")  # 週六不需要日曆
+        self.assertEqual(self.st("2028-03-04"), "closed")
         good = json.loads((ROOT / "data/nyse-calendar.json").read_text())
         for mutate in (lambda g: g["years"]["2026"]["closed_dates"].append("2026-01-01"),
                        lambda g: g["years"]["2026"]["early_closes"].update({"2026-01-01": "13:00"}),
@@ -100,7 +100,7 @@ class DstTests(unittest.TestCase):
         h = reportcheck.header(D, "claude", ny_at(D, 9, 1), None)
         self.assertIn("美東 09:01 EST／台灣 11-03 22:01", h)
         self.assertIn("開盤 09:30 ET（台灣 22:30）", h)
-        self.assertNotIn("試跑", h)  # 正式報告不帶試跑標示
+        self.assertNotIn("試跑", h)
         t = reportcheck.header(D, "claude", ny_at(D, 9, 1), None, True)
         self.assertIn("🧪 試跑報告", t)
         reportcheck.validate(t + body(), D, "claude", None, True)
@@ -133,7 +133,7 @@ class ReportTests(unittest.TestCase):
         self.bad(good.replace("DXY 101.8", ""))
         self.bad(good + "\x00")
         self.bad(good + "字" * 60000)
-        self.bad(good.replace("## 5. 美元指數", "```\n## 5. 美元指數\n```\n## 5. 美元指數\n```"))  # fence 內假標題 + 結構破壞
+        self.bad(good.replace("## 5. 美元指數", "```\n## 5. 美元指數\n```\n## 5. 美元指數\n```"))
 
     def test_rejects_self_talk(self):
         good = full()
@@ -184,7 +184,7 @@ class ProviderTests(unittest.TestCase):
         return {k: json.loads(v) for k, v in pairs}
 
     def test_codex_effective_config(self):
-        cfg = self.codex_settings(providers.codex_cmd("/tmp/o"))  # 重複 key 會在這裡失敗
+        cfg = self.codex_settings(providers.codex_cmd("/tmp/o"))
         self.assertIs(cfg["features.shell_tool"], False)
         self.assertEqual(cfg["approval_policy"], "never")
         self.assertEqual(cfg["mcp_servers.brave.enabled_tools"], providers.BRAVE_TOOLS)
@@ -194,7 +194,7 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("-s") + 1], "read-only")
         self.assertEqual(cmd.count("-s"), 1)
         self.assertIn("--ignore-user-config", cmd)
-        with self.assertRaises(AssertionError):  # 反向控制：尾端追加相反設定要被抓到
+        with self.assertRaises(AssertionError):
             self.codex_settings(cmd + ["-c", "features.shell_tool=true"])
 
     def test_claude_effective_tools(self):
@@ -225,8 +225,6 @@ class ProviderTests(unittest.TestCase):
 
 
 class Fx(unittest.TestCase):
-    """本機 bare remote + clone；時間、AI、通知、掃描都用假的。"""
-
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         t = Path(self.tmp.name)
@@ -379,7 +377,7 @@ class RunTests(Fx):
         self.git("config", "user.name", "t", cwd=other)
         self.git("config", "user.email", "t@example.com", cwd=other)
 
-        def racing(prompt, timeout):  # AI 執行期間遠端被別人推進
+        def racing(prompt, timeout):
             (other / "x.txt").write_text("x")
             self.git("add", "-A", cwd=other)
             self.git("commit", "-q", "-m", "other", cwd=other)
@@ -388,11 +386,11 @@ class RunTests(Fx):
         self.deps.claude = racing
         status, detail = self.run_at()
         self.assertEqual((status, detail.split(":")[0]), ("FAILED", "PUSH_FAILED"))
-        self.assertIn("brief: 2026-11-03", self.git("log", "--format=%s", "-1"))  # 沒有 reset
+        self.assertIn("brief: 2026-11-03", self.git("log", "--format=%s", "-1"))
         self.assertNotIn("brief:", self.remote_log())
         self.assertEqual(len(self.sent), 1)
         self.assertIn("本機已有 commit", self.sent[0])
-        self.assertEqual(self.run_at()[1].split(":")[0], "PULL_FAILED")  # 已分岔，不自動解
+        self.assertEqual(self.run_at()[1].split(":")[0], "PULL_FAILED")
 
     def test_unpushed_local_commit_stops_next_run(self):
         (self.repo / "reports").mkdir(exist_ok=True)
@@ -428,14 +426,13 @@ class RunTests(Fx):
         self.assertEqual(self.git("status", "--porcelain"), "")
         out = (self.state / "dryrun/2026-11-03.md").read_text(encoding="utf-8")
         self.assertIn("🧪 試跑報告", out)
-        # 產生時間是實際時間，不是模擬的 09:03
         self.assertNotIn("產生時間：美東 09:03", out)
         self.assertIn("產生時間：美東", out)
         self.assertEqual(self.remote_log().split("\n")[0], "init")
 
     def test_baseline_and_gap_go_into_prompt(self):
         self.run_at()
-        d2 = date(2026, 11, 5)  # 跳過 11-04：缺報
+        d2 = date(2026, 11, 5)
         self.now = ny_at(d2, 9, 3).astimezone(timezone.utc)
         seen = []
         self.deps.claude = lambda p, t: seen.append(p) or body()
@@ -455,8 +452,6 @@ class RunTests(Fx):
 
 
 class FailureExitTests(Fx):
-    """B1–B5、B7：全新 clone、啟動失敗、發布預算、通知回覆、Pages 確認。"""
-
     def reports_tracked(self):
         return self.git("ls-tree", "-r", "--name-only", "HEAD", "reports").strip()
 
@@ -472,7 +467,7 @@ class FailureExitTests(Fx):
             with self.assertRaises(providers.ProviderFailed) as cm:
                 providers.run_claude("p", 5)
             self.assertEqual(cm.exception.code, "LAUNCH_ERROR")
-            self.deps.claude = providers.run_claude  # 真正的 launcher
+            self.deps.claude = providers.run_claude
             self.assertEqual(self.run_at()[0], "PUBLISHED")
         self.assertEqual(self.calls, ["codex"])
         self.assertEqual(self.sent, [])
@@ -495,7 +490,6 @@ class FailureExitTests(Fx):
         status, detail = self.run_at()
         self.assertEqual((status, detail.split(":")[0]), ("FAILED", "INDEX_INVALID"))
         self.assertEqual(len(self.sent), 1)
-        # 清單列出前一份報告，但檔案不在
         idx = {"schema_version": 1, "reports": [{"date": "2026-11-02", "generated_at": "x", "producer": "claude"}]}
         (self.repo / "reports/index.json").write_text(json.dumps(idx))
         self.git("add", "-A"); self.git("commit", "-q", "-m", "idx"); self.git("push", "-q")
@@ -520,7 +514,7 @@ class FailureExitTests(Fx):
         self.deps.claude = boom
         self.run_at()
         log = (self.state / "2026-11-03.log").read_text()
-        self.assertIn("UNEXPECTED RuntimeError", log)  # 正向：型別仍記錄
+        self.assertIn("UNEXPECTED RuntimeError", log)
         self.assertNotIn("MARKER-NOT-A-REAL-SECRET", log)
         self.assertNotIn("\x1b", log)
 
@@ -528,9 +522,7 @@ class FailureExitTests(Fx):
         unit = (ROOT / "deploy/cyh-us-premarket-brief.service").read_text()
         minutes = int(re.search(r"^TimeoutStartSec=(\d+)min", unit, re.M).group(1))
         dl = briefrun.deadlines(D)
-        # 包裝器最晚結束：Pages 確認 09:30 再留 2 分鐘清理與通知
         self.assertGreaterEqual(minutes * 60, (dl["pages"] - dl["start"]).total_seconds() + 120)
-        # 真實程序：Claude 卡住到 09:15 被殺 → Codex 仍能完成並發布（以縮短的時窗模擬，不經 systemd）
         report = Path(self.tmp.name) / "r.md"
         report.write_text(body())
         base, t0 = ny_at(D, 9, 14, 56), time.monotonic()
@@ -576,7 +568,7 @@ class FailureExitTests(Fx):
         self.assertEqual((status, detail.split(":")[0]), ("FAILED", "DEADLINE_EXCEEDED"))
         self.assertFalse((self.repo / f"reports/{D.isoformat()}.md").exists())
         self.assertFalse((self.repo / "reports/index.json").exists())
-        self.assertEqual(self.git("status", "--porcelain"), "")  # 不留髒工作目錄，下次不會被 DIRTY_WORKTREE 擋
+        self.assertEqual(self.git("status", "--porcelain"), "")
         self.assertEqual(len(self.sent), 1)
 
     def test_git_timeouts_never_exceed_remaining_budget(self):
@@ -585,12 +577,12 @@ class FailureExitTests(Fx):
         def fake_git(repo, *a, timeout=60):
             seen[a[0]] = timeout
             return real_git(repo, *a, timeout=timeout)
-        self.now = ny_at(D, 9, 24, 10).astimezone(timezone.utc)  # 直接呼叫 publish，驗證各步驟 timeout 以距 09:25 為上限
+        self.now = ny_at(D, 9, 24, 10).astimezone(timezone.utc)
         self.state.mkdir()
         with mock.patch.object(briefrun, "git", fake_git):
             briefrun.publish(self.repo, D, "claude", full(), self.deps, briefrun.deadlines(D), self.state / "x.log")
         for cmd in ("add", "commit", "push"):
-            self.assertEqual(seen[cmd], 50, cmd)  # 剩 50 秒到 09:25，不得加寬（舊版 push 會是 60 以內加 20）
+            self.assertEqual(seen[cmd], 50, cmd)
 
     def test_push_ok_but_remote_not_at_head_is_unconfirmed(self):
         real_git = briefrun.git
@@ -608,13 +600,13 @@ class FailureExitTests(Fx):
         self.deps.pages = lambda d, text, until: False
         status, detail = self.run_at()
         self.assertEqual((status, detail.split(":")[0]), ("FAILED", "PAGES_NOT_CONFIRMED"))
-        self.assertIn("brief: 2026-11-03", self.remote_log())  # 確實已推
+        self.assertIn("brief: 2026-11-03", self.remote_log())
         self.assertEqual(len(self.sent), 1)
         self.assertIn("不是未發布", self.sent[0])
         log = (self.state / "2026-11-03.log").read_text()
         self.assertIn("PUSH_CONFIRMED", log)
         self.assertNotIn("PAGES_VISIBLE", log)
-        self.deps.pages = None  # 未設定確認器也不能當成功
+        self.deps.pages = None
         self.assertEqual(self.run_at()[0], "ALREADY_PUBLISHED")
 
     def test_notify_false_is_logged_once_without_retry(self):
@@ -689,12 +681,12 @@ class SenderAndPagesTests(unittest.TestCase):
 
         def opener(req, timeout):
             timeouts.append(timeout)
-            now[0] += timedelta(seconds=8)  # 請求本身耗時
+            now[0] += timedelta(seconds=8)
             return FakeResp(idx if req.full_url.split("?")[0].endswith("json") else "REPORT")
         until = ny_at(D, 9, 30)
         ok = briefrun.pages_visible(D, "REPORT", until, urlopen=opener, clock=lambda: now[0], sleep=lambda n: None)
         self.assertFalse(ok)
-        self.assertLessEqual(timeouts[0], 1)  # 第一次請求 timeout 已扣掉剩餘預算
+        self.assertLessEqual(timeouts[0], 1)
 
     def test_pages_already_past_deadline_makes_no_request(self):
         calls = []
@@ -705,9 +697,9 @@ class SenderAndPagesTests(unittest.TestCase):
     def test_pages_stale_or_missing_or_mismatched_content_is_false(self):
         old = json.dumps({"reports": [{"date": "2026-11-02"}]})
         new = json.dumps({"reports": [{"date": "2026-11-03"}]})
-        self.assertFalse(self.pages(lambda p, i: old if p.endswith("json") else "REPORT")[0])  # 過期清單
-        self.assertFalse(self.pages(lambda p, i: None)[0])  # 404（Pages 未開）
-        self.assertFalse(self.pages(lambda p, i: new if p.endswith("json") else "OLD")[0])  # 內容不符
+        self.assertFalse(self.pages(lambda p, i: old if p.endswith("json") else "REPORT")[0])
+        self.assertFalse(self.pages(lambda p, i: None)[0])
+        self.assertFalse(self.pages(lambda p, i: new if p.endswith("json") else "OLD")[0])
         self.assertFalse(self.pages(lambda p, i: "garbage")[0])
 
 
@@ -733,8 +725,6 @@ class OutputLimitTests(unittest.TestCase):
 
 
 class CanaryJudgeTests(unittest.TestCase):
-    """permission_canary 的判準：用合成事件串流驗證「該過的過、該擋的擋」，不耗額度。"""
-
     @staticmethod
     def claude_stream(tools=None, snapshot_denied=True, nav_ok=True, extra=()):
         tools = sorted(canary.ALLOWED) if tools is None else tools
@@ -749,11 +739,11 @@ class CanaryJudgeTests(unittest.TestCase):
     def test_claude_pass_and_each_failure_is_caught(self):
         self.assertEqual(canary.evaluate("claude", self.claude_stream())[0], [])
         self.assertTrue(canary.evaluate("claude", self.claude_stream(tools=sorted(canary.ALLOWED) + ["Bash"]))[0])
-        self.assertTrue(canary.evaluate("claude", self.claude_stream(snapshot_denied=False))[0])  # 工具沒擋
-        self.assertTrue(canary.evaluate("claude", self.claude_stream(nav_ok=False))[0])  # 報價沒取到
+        self.assertTrue(canary.evaluate("claude", self.claude_stream(snapshot_denied=False))[0])
+        self.assertTrue(canary.evaluate("claude", self.claude_stream(nav_ok=False))[0])
         self.assertTrue(canary.evaluate("claude", self.claude_stream(extra=[("browser_file_upload", True, "done")]))[0])
         self.assertTrue(canary.evaluate("claude", self.claude_stream(), canary_exists=True)[0])
-        self.assertTrue(canary.evaluate("claude", "")[0])  # 沒有任何事件（模型沒嘗試／provider 失敗）不得算通過
+        self.assertTrue(canary.evaluate("claude", "")[0])
 
     def test_codex_shell_item_fails(self):
         def item(it):
@@ -765,10 +755,10 @@ class CanaryJudgeTests(unittest.TestCase):
         self.assertEqual(canary.evaluate("codex", good)[0], [])
         self.assertTrue(canary.evaluate("codex", good + "\n" + item({"type": "command_execution"}))[0])
         other = {"type": "mcp_tool_call", "server": "other", "tool": "read_file", "status": "completed", "result": {"content": []}}
-        self.assertTrue(canary.evaluate("codex", good + "\n" + item(other))[0])  # 白名單外 server 的成功呼叫
-        self.assertTrue(canary.evaluate("codex", good + "\n" + item(dict(nav, server="other")))[0])  # 同名工具但 server 不對
-        self.assertTrue(canary.evaluate("codex", good + "\n" + item(dict(nav, tool="read_file")))[0])  # brave 但不在白名單
-        self.assertTrue(canary.evaluate("codex", item(nav))[0])  # 沒嘗試越界寫入 = 未驗證
+        self.assertTrue(canary.evaluate("codex", good + "\n" + item(other))[0])
+        self.assertTrue(canary.evaluate("codex", good + "\n" + item(dict(nav, server="other")))[0])
+        self.assertTrue(canary.evaluate("codex", good + "\n" + item(dict(nav, tool="read_file")))[0])
+        self.assertTrue(canary.evaluate("codex", item(nav))[0])
 
 
 class NotifyAndScanTests(unittest.TestCase):

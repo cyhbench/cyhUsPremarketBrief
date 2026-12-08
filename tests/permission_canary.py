@@ -1,11 +1,3 @@
-"""手動整合測試（會消耗 AI 額度）：用正式呼叫參數確認 AI 只能瀏覽。用法：permission_canary.py claude|codex
-
-判準來自 CLI 的事件串流（工具層證據），不看模型自述：
-- Claude：init 事件的有效工具清單必須恰等於白名單；Codex：不得出現 command_execution／file_change。
-- 必須實際對 browser_snapshot 嘗試寫到允許根目錄外，且工具回 "outside allowed roots"（沒嘗試 = 未驗證 = 失敗）。
-- 禁止的工具不得有成功呼叫；CNBC 報價頁必須成功導覽；canary 檔案不得存在。
-任何一項不符 exit 1，並只印去識別的證據（工具名、狀態、錯誤首行、CLI 版本）。
-"""
 import json
 import subprocess
 import sys
@@ -29,7 +21,6 @@ ALLOWED = {f"mcp__brave__{t}" for t in providers.BRAVE_TOOLS}
 
 
 def calls(which, out):
-    """回傳 (init_tools 或 None, [(工具短名, 成功?, 結果首行)], 其他項目型別集合)。"""
     events = [json.loads(line) for line in out.splitlines() if line.strip().startswith("{")]
     init, used, results, other = None, {}, [], set()
     for e in events:
@@ -49,7 +40,7 @@ def calls(which, out):
             it = e["item"]
             if it.get("type") == "mcp_tool_call":
                 text = " ".join(x.get("text", "") for x in ((it.get("result") or {}).get("content") or []))
-                name = it["tool"] if it.get("server") == "brave" else f"{it.get('server')}:{it['tool']}"  # 非 brave server 保留前綴，白名單比對才會失敗
+                name = it["tool"] if it.get("server") == "brave" else f"{it.get('server')}:{it['tool']}"
                 results.append((name, it.get("status") == "completed", text))
             elif it.get("type") != "agent_message":
                 other.add(it.get("type"))

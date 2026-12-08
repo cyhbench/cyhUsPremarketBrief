@@ -29,8 +29,6 @@ MIN_PROVIDER_SECONDS = 60
 
 
 class Failure(Exception):
-    """流程失敗：code 是穩定原因碼，message 是可對外的安全摘要（不含原始錯誤）。"""
-
     def __init__(self, code, message):
         super().__init__(code)
         self.code, self.message = code, message
@@ -43,10 +41,9 @@ class Deps:
     codex: callable = providers.run_codex
     notify: callable = None
     scan: callable = None
-    pages: callable = None  # (d, 報告全文, 期限) -> 網站是否已顯示該報告；None 視為無法確認
+    pages: callable = None
 
 
-# ---------- 時間 ----------
 def deadlines(d):
     return {"start": ny_at(d, 9, 0), "claude": ny_at(d, 9, 15), "codex": ny_at(d, 9, 24),
             "publish": ny_at(d, 9, 24, 30), "hard": ny_at(d, 9, 25),
@@ -54,12 +51,10 @@ def deadlines(d):
 
 
 def simulated_clock(d):
-    """測試用：從 d 的美東 09:00:05 開始，隨真實經過時間前進。"""
     base, t0 = ny_at(d, 9, 0, 5), time.monotonic()
     return lambda: base + timedelta(seconds=time.monotonic() - t0)
 
 
-# ---------- git ----------
 def git(repo, *args, timeout=GIT_TIMEOUT):
     try:
         r = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, timeout=timeout)
@@ -75,7 +70,6 @@ def git_ok(repo, *args, code, message, timeout=GIT_TIMEOUT):
     return r.stdout
 
 
-# ---------- 報告清單 ----------
 def load_index(repo):
     p = repo / "reports/index.json"
     if not p.exists():
@@ -104,7 +98,6 @@ def new_index(index, d, producer, generated_at):
     return {"schema_version": 1, "reports": entries}
 
 
-# ---------- 提示詞 ----------
 def ff_day(d):
     return f"{d:%b}{d.day}.{d.year}".lower()
 
@@ -148,13 +141,10 @@ def build_prompt(repo, cal, d, now, index):
         "FF_TODAY": ff_day(d), "FF_PREV_URLS": prev_urls, "BASELINE_BODY": body,
     }
     template = (repo / "prompts/brief.md").read_text(encoding="utf-8")
-    # 一次替換，避免前一份報告內容裡的 {{…}} 被當成範本再展開
     return re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m.group(1), m.group(0)), template)
 
 
-# ---------- 通知與秘密掃描 ----------
 def telegram_post(token, chat_id, text, urlopen=urllib.request.urlopen):
-    """呼叫 Bot API sendMessage；只有 HTTP 成功且回覆 ok:true 才回 True。只試一次，逾時／連線錯誤由呼叫端接。"""
     data = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode()
     req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=data)
     with urlopen(req, timeout=10) as resp:
@@ -171,7 +161,6 @@ def telegram_notify(text):
 
 def pages_visible(d, full, until, base=PAGES_URL, urlopen=urllib.request.urlopen,
                   clock=lambda: datetime.now(timezone.utc), sleep=time.sleep):
-    """輪詢 Pages 直到清單含當日且報告本文等於這次產物；到 until 仍不符回 False。"""
     def fetch(path):
         # 查詢字串避開 CDN／瀏覽器快取；失敗（404、連線）一律當作尚未可見
         left = (until - clock()).total_seconds()
@@ -189,7 +178,6 @@ def pages_visible(d, full, until, base=PAGES_URL, urlopen=urllib.request.urlopen
             listed = idx is not None and any(e.get("date") == d.isoformat() for e in json.loads(idx)["reports"])
         except (ValueError, KeyError, TypeError, AttributeError):
             listed = False
-        # 回應在期限後才收到，不能證明期限前已可見
         if listed and fetch(f"reports/{d.isoformat()}.md") == full and clock() <= until:
             return True
         if clock() + timedelta(seconds=PAGES_POLL_SECONDS) > until:
@@ -203,14 +191,12 @@ def secret_hits(text):
     return secret_guard.GUARD.redact(text)[1]
 
 
-# ---------- 主流程 ----------
 def log_line(log, msg):
     with open(log, "a", encoding="utf-8") as f:
         f.write(f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ} {msg}\n")
 
 
 def generate(prompt, d, deps, dl, log, early, dry_run=False):
-    """依序試 Claude、Codex；回傳 (producer, 完整報告)。全部失敗丟 Failure。"""
     reasons = []
     for name, fn, limit in (("claude", deps.claude, dl["claude"]), ("codex", deps.codex, dl["codex"])):
         remaining = (limit - deps.clock()).total_seconds()
@@ -239,7 +225,7 @@ def generate(prompt, d, deps, dl, log, early, dry_run=False):
 
 
 def publish(repo, d, producer, full, deps, dl, log):
-    def left():  # 距 09:25 的秒數；每個外部步驟的 timeout 都以此為上限，不另外加寬
+    def left():
         return max(1, min(GIT_TIMEOUT, int((dl["hard"] - deps.clock()).total_seconds())))
 
     def before_step(code, message):
@@ -248,10 +234,10 @@ def publish(repo, d, producer, full, deps, dl, log):
 
     if deps.scan is None or deps.scan(full):
         raise Failure("SECRET_SCAN", "秘密掃描發現問題或掃描器不可用，不發布")
-    before_step("DEADLINE_EXCEEDED", "已超過發布期限（09:24:30），不發布")  # 掃描可能耗時，須在寫入正式產物前檢查
+    before_step("DEADLINE_EXCEEDED", "已超過發布期限（09:24:30），不發布")
     rel = f"reports/{d.isoformat()}.md"
-    (repo / "reports").mkdir(exist_ok=True)  # 全新 clone 沒有此目錄（git 不追蹤空目錄）
-    with open(repo / rel, "x", encoding="utf-8") as f:  # 不覆寫
+    (repo / "reports").mkdir(exist_ok=True)
+    with open(repo / rel, "x", encoding="utf-8") as f:
         f.write(full)
     write_atomic(repo / "reports/index.json", json.dumps(new_index(load_index(repo), d, producer, deps.clock()), ensure_ascii=False, indent=2) + "\n")
     before_step("DEADLINE_EXCEEDED", "已超過 09:24:30，不 add／commit")
@@ -266,7 +252,6 @@ def publish(repo, d, producer, full, deps, dl, log):
     r = git(repo, "push", "-q", timeout=left())
     if r.returncode != 0:
         raise Failure("PUSH_FAILED", "本機已有 commit，未確認推送成功")
-    # push 回 0 還要確認遠端分支真的指到本機 HEAD
     head = git_ok(repo, "rev-parse", "HEAD", code="GIT_STATUS", message="無法讀取 HEAD").strip()
     branch = git_ok(repo, "rev-parse", "--abbrev-ref", "HEAD", code="GIT_STATUS", message="無法讀取分支").strip()
     remote = git(repo, "ls-remote", "origin", f"refs/heads/{branch}", timeout=30)
@@ -279,7 +264,6 @@ def publish(repo, d, producer, full, deps, dl, log):
 
 
 def run(repo, state_dir, deps, report_date=None, dry_run=False):
-    """回傳 (狀態, 說明)。狀態：PUBLISHED／DRY_RUN_OK／SKIPPED_*／ALREADY_PUBLISHED／FAILED。"""
     state_dir.mkdir(parents=True, exist_ok=True)
     d = report_date or deps.clock().astimezone(NY).date()
     log = state_dir / f"{d.isoformat()}.log"
@@ -293,14 +277,14 @@ def run(repo, state_dir, deps, report_date=None, dry_run=False):
             return _run_locked(repo, state_dir, deps, d, dry_run, log)
         except Failure as e:
             failure = e
-        except Exception as e:  # 最後防線：任何未預期例外也走同一個失敗出口，通知不含原始錯誤
-            log_line(log, f"UNEXPECTED {type(e).__name__}")  # 不記訊息：可能含秘密或控制字元
+        except Exception as e:
+            log_line(log, f"UNEXPECTED {type(e).__name__}")
             failure = Failure("UNEXPECTED_ERROR", "內部錯誤，詳見記錄")
         log_line(log, f"FAILED {failure.code} {failure.message}")
         if not dry_run and deps.notify:
             try:
                 sent, why = deps.notify(f"⚠️ 美股盤前快報 {d.isoformat()} 發布異常：{failure.message}（{failure.code}）\n記錄：{log}"), "API_NOT_OK"
-            except Exception as ne:  # 通知失敗只記錄，不重試、不遞迴通知
+            except Exception as ne:
                 sent, why = False, type(ne).__name__
             if not sent:
                 log_line(log, f"NOTIFY_FAILED {why}")
@@ -359,7 +343,7 @@ def main(argv=None):
     if args.date and not args.dry_run:
         ap.error("--date 只能與 --dry-run 併用")
     deps = Deps(notify=telegram_notify, scan=secret_hits, pages=pages_visible)
-    if args.dry_run:  # 試跑一律從該日 09:00 ET 起算，不受實際執行時間影響
+    if args.dry_run:
         args.date = args.date or deps.clock().astimezone(NY).date()
         deps.clock = simulated_clock(args.date)
     status, detail = run(args.repo, args.state_dir, deps, args.date, args.dry_run)
